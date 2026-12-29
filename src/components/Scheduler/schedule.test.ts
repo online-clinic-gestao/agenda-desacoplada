@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { WorkingHours } from "../../types";
 import {
+  availableDays,
   buildWorkingDaysMap,
-  findNextAvailableDate,
-  findPreviousAvailableDate,
-  generateDays,
   getSlots,
   SlotRules,
 } from "./schedule";
@@ -104,144 +102,61 @@ describe("getSlots", () => {
   });
 });
 
-describe("generateDays", () => {
-  it("medico com horario nos proximos dias: os 5 primeiros dias com horario", () => {
-    const rules = rulesFor([1, 2, 3, 4, 5].map((weekday) => expedient(weekday)));
-
-    // Sexta 25/09 as 10:00 ja passou; sabado e domingo sem expediente.
-    expect(ymd(generateDays(NOW, rules))).toEqual([
+describe("availableDays", () => {
+  it("todo dia com horario, a partir de hoje", () => {
+    const rules = rulesFor([expedient(MONDAY), expedient(5)]);
+    // NOW e' sexta 10:00, e o expediente vai ate 10:00: hoje ja nao tem horario.
+    expect(ymd(availableDays(rules)).slice(0, 3)).toEqual([
       "2026-09-28",
-      "2026-09-29",
-      "2026-09-30",
-      "2026-10-01",
       "2026-10-02",
+      "2026-10-05",
     ]);
   });
 
-  it("aplica o limite por dia em cada dia exibido", () => {
-    const rules = rulesFor([expedient(MONDAY)], { maxSlotsPerDay: 1 });
-
-    for (const day of generateDays(NOW, rules))
-      expect(hhmm(getSlots(day, rules))).toEqual(["08:00"]);
+  it("inclui hoje enquanto houver horario por vir", () => {
+    const rules = rulesFor([expedient(5, "08:00:00", "12:00:00")]);
+    expect(ymd(availableDays(rules))[0]).toBe("2026-09-25");
   });
 
-  it("nao passa de 50 dias procurando: 1a data livre distante fica fora (o bug do OLC-1364)", () => {
-    // Medico so' de segunda, com as segundas cheias ate 09/11 -- o caso da Concon.
+  it("alcanca a 1a data livre distante e para em hoje + 60 dias (OLC-1364)", () => {
     const rules = rulesFor([expedient(MONDAY)], {
-      appointments: busyWeekly(MONDAY_2026_09_28, at(2026, 11, 9)),
+      appointments: busyWeekly(at(2026, 9, 28), at(2026, 11, 9)),
     });
-
-    expect(generateDays(NOW, rules)).toEqual([]);
-    // Partindo da 1a data livre, a grade sai -- ate hoje + 60 dias (24/11).
-    expect(ymd(generateDays(at(2026, 11, 16), rules))).toEqual([
-      "2026-11-16",
-      "2026-11-23",
-    ]);
+    expect(ymd(availableDays(rules))).toEqual(["2026-11-16", "2026-11-23"]);
   });
 
-  it("nao mostra coluna alem de hoje + 60 dias", () => {
-    const rules = rulesFor([1, 2, 3, 4, 5].map((weekday) => expedient(weekday)));
-
-    // De sexta 20/11 caberiam 5 dias uteis; a janela acaba na terca 24/11.
-    expect(ymd(generateDays(at(2026, 11, 20), rules))).toEqual([
-      "2026-11-20",
-      "2026-11-23",
-      "2026-11-24",
-    ]);
-  });
-});
-
-describe("findNextAvailableDate (seta >)", () => {
-  const mondays = () => rulesFor([expedient(MONDAY)]);
-
-  it("acha a proxima data com horario, contando a propria data", () => {
-    expect(ymd([findNextAvailableDate(NOW, mondays())!])).toEqual(["2026-09-28"]);
-    expect(ymd([findNextAvailableDate(MONDAY_2026_09_28, mondays())!])).toEqual([
-      "2026-09-28",
-    ]);
-  });
-
-  it("alcanca a 1a data livre distante (alem de 50 dias)", () => {
+  it("agenda toda ocupada na janela: nenhum dia", () => {
     const rules = rulesFor([expedient(MONDAY)], {
-      appointments: busyWeekly(MONDAY_2026_09_28, at(2026, 11, 9)),
+      appointments: busyWeekly(at(2026, 9, 28), at(2026, 11, 30)),
     });
-
-    expect(ymd([findNextAvailableDate(NOW, rules)!])).toEqual(["2026-11-16"]);
+    expect(availableDays(rules)).toEqual([]);
   });
 
-  it("nao acha data alem de hoje + 60 dias", () => {
-    // De NOW (25/09), hoje + 60 = terca 24/11. O teto do mes + 2 (29/11) iria mais longe.
-    const TUESDAY = 2;
-    const WEDNESDAY = 3;
-    const tuesdays = rulesFor([expedient(TUESDAY)], {
-      appointments: busyWeekly(at(2026, 9, 29), at(2026, 11, 17)),
-    });
-    const wednesdays = rulesFor([expedient(WEDNESDAY)], {
-      appointments: busyWeekly(at(2026, 9, 30), at(2026, 11, 18)),
-    });
-
-    expect(ymd([findNextAvailableDate(NOW, tuesdays)!])).toEqual(["2026-11-24"]);
-    // A 1a quarta livre seria 25/11, a 61 dias.
-    expect(findNextAvailableDate(NOW, wednesdays)).toBeNull();
-  });
-
-  it("vai ate o ultimo dia do mes + 2, exclusive quando a data tem hora: de 31/12 10:00, ate 27/02", () => {
-    // O teto e' 28/02 00:00 e a busca carrega a hora de `from`, entao 28/02 10:00 ja passa
-    // dele. Comportamento de antes do OLC-1364, mantido. De 31/12 o teto do mes (27/02, a
-    // 58 dias) fica aquem dos 60 dias (01/03), entao e' ele que manda.
+  it("a virada do ano nao encurta a janela", () => {
     const now = at(2026, 12, 31, 10);
-    const SUNDAY = 0;
-    const SATURDAY = 6;
-    // 27/02/2027 e' sabado; 28/02/2027, domingo.
-    const saturdays = rulesFor([expedient(SATURDAY)], {
-      now,
-      appointments: busyWeekly(at(2027, 1, 2), at(2027, 2, 20)),
-    });
-    const sundays = rulesFor([expedient(SUNDAY)], {
-      now,
-      appointments: busyWeekly(at(2027, 1, 3), at(2027, 2, 21)),
-    });
-
-    expect(ymd([findNextAvailableDate(now, saturdays)!])).toEqual(["2027-02-27"]);
-    expect(findNextAvailableDate(now, sundays)).toBeNull();
+    const days = ymd(availableDays(rulesFor([0, 1, 2, 3, 4, 5, 6].map((d) => expedient(d)), { now })));
+    expect(days[0]).toBe("2027-01-01");
+    expect(days[days.length - 1]).toBe("2027-03-01");
+    expect(days).toHaveLength(60);
   });
 
-  it("nao altera a data recebida", () => {
-    const from = new Date(NOW);
-    findNextAvailableDate(from, mondays());
-
-    expect(from).toEqual(NOW);
+  it("medico de agenda cheia nao trava a tela", () => {
+    // 60 dias uteis x 24 ocupados. Antes de converter as datas uma vez so', passava de 2 s.
+    const appointments = Array.from({ length: 60 }, (_, d) =>
+      Array.from({ length: 24 }, (_, i) => {
+        const h = (m: number) => at(2026, 9, 25 + d, 8, m).toLocaleString("sv-SE").replace(" ", "T");
+        return { start: h(i * 20), end: h(i * 20 + 20) };
+      })
+    ).flat();
+    const rules = rulesFor([1, 2, 3, 4, 5].map((d) => expedient(d, "08:00:00", "18:00:00")), {
+      appointments,
+    });
+    const start = performance.now();
+    expect(availableDays(rules).length).toBeGreaterThan(30);
+    expect(performance.now() - start).toBeLessThan(600);
   });
 });
 
-describe("findPreviousAvailableDate (seta <)", () => {
-  const rules = () => rulesFor([expedient(MONDAY)]);
-
-  it("acha a data anterior com horario, contando a propria data", () => {
-    expect(ymd([findPreviousAvailableDate(at(2026, 10, 7), rules())!])).toEqual([
-      "2026-10-05",
-    ]);
-    expect(ymd([findPreviousAvailableDate(at(2026, 10, 5), rules())!])).toEqual([
-      "2026-10-05",
-    ]);
-  });
-
-  it("antes da 1a data com horario, nao acha nada", () => {
-    // Segunda 21/09 ja passou em relacao a NOW.
-    expect(findPreviousAvailableDate(at(2026, 9, 27), rules())).toBeNull();
-  });
-
-  it("nao altera a data recebida", () => {
-    const from = at(2026, 10, 7);
-    findPreviousAvailableDate(from, rules());
-
-    expect(from).toEqual(at(2026, 10, 7));
-  });
-});
-
-// OLC-1373: data adicional de atendimento -- uma data (e faixa) alem do horario semanal.
-// Mesma conta do backend (`faixas_do_dia` + `horario_dentro_da_oferta`): soma, cada faixa
-// a partir do proprio inicio, corte de N sobre a uniao ordenada.
 describe("datas adicionais (extra_dates)", () => {
   const WEDNESDAY_2026_09_30 = at(2026, 9, 30);
   const WEDNESDAY_2026_10_07 = at(2026, 10, 7);
@@ -335,7 +250,6 @@ describe("datas adicionais (extra_dates)", () => {
   it("a busca de dias encontra a data adicional", () => {
     const rules = rulesFor([], { extraDates: [extra("2026-09-30")] });
 
-    expect(ymd(generateDays(NOW, rules))).toEqual(["2026-09-30"]);
-    expect(ymd([findNextAvailableDate(NOW, rules) as Date])).toEqual(["2026-09-30"]);
+    expect(ymd(availableDays(rules))).toEqual(["2026-09-30"]);
   });
 });

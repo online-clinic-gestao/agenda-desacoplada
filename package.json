@@ -1,7 +1,10 @@
 {
   "name": "agenda-desacoplada",
-  "version": "0.0.27",
+  "version": "0.1.0",
   "type": "module",
+  "publishConfig": {
+    "tag": "visual"
+  },
   "main": "dist/esm/decoupled-agenda.cjs.js",
   "module": "dist/esm/decoupled-agenda.es.js",
   "browser": "dist/iife/decoupled-agenda.iife.js",
@@ -23,25 +26,15 @@
     "build:iife": "BUILD_TARGET=iife vite build",
     "lint": "eslint .",
     "test": "TZ=America/Sao_Paulo vitest run",
-    "preview": "vite preview",
-    "publish": "yarn build && npm publish"
+    "preview": "vite preview"
   },
   "dependencies": {
-    "@emotion/react": "^11.14.0",
-    "@emotion/styled": "^11.14.0",
-    "@fontsource/roboto": "^5.2.5",
     "@hookform/resolvers": "^5.0.1",
-    "@mui/icons-material": "^7.0.1",
-    "@mui/material": "^7.0.1",
     "axios": "^1.8.4",
-    "lodash": "^4.17.21",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-hook-form": "^7.55.0",
-    "react-input-mask": "^2.0.4",
     "react-to-webcomponent": "^2.0.1",
-    "sweetalert2": "^11.17.2",
-    "use-mask-input": "^3.4.2",
     "yup": "^1.6.1"
   },
   "devDependencies": {
@@ -52,7 +45,6 @@
     "@types/node": "^22.14.1",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
-    "@types/react-input-mask": "^3.0.6",
     "@vitejs/plugin-react": "^4.3.4",
     "eslint": "^9.21.0",
     "eslint-plugin-react-hooks": "^5.1.0",

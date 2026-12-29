@@ -23,6 +23,7 @@ export class Api {
                 }
               : {}),
           },
+          timeout: 30000,
         }
       );
       return response.data;
@@ -51,6 +52,8 @@ export class Api {
           headers: {
             Authorization: `Bearer ${token}`,
           },
+          // Rede pendurada: sem limite, a tela ficaria em "Agendando…" para sempre.
+          timeout: 45000,
         }
       );
       return response.data;

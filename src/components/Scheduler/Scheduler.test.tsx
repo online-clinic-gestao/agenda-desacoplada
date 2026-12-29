@@ -1,8 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Appointments, Procedure, WorkingHours } from "../../types";
 import Scheduler from "./Scheduler";
-import { generateDays, buildWorkingDaysMap } from "./schedule";
 import {
   at,
   busyWeekly,
@@ -39,29 +38,43 @@ const renderScheduler = (props: Props) => {
   );
   const result = render(element(props));
 
-  // Os horarios oferecidos, na ordem da tela (coluna a coluna). Clica em cada um e le a
-  // data que chega no `onSelect` -- e' o que o paciente de fato escolhe.
-  const offeredSlots = (): Date[] => {
+  const days = () =>
+    within(screen.getByRole("radiogroup", { name: "Dia" })).getAllByRole("radio");
+  const openDay = () => {
+    const open = days().find((d) => (d as HTMLInputElement).checked)!;
+    return open.getAttribute("aria-label")!;
+  };
+  // Os horarios do dia aberto, na ordem da tela. Clica em cada um e le a data que chega no
+  // `onSelect` -- e' o que o paciente de fato escolhe.
+  const openSlots = (): Date[] => {
     onSelect.mockClear();
     screen
-      .queryAllByRole("button", { name: /^\d{2}:\d{2}$/ })
-      .forEach((button) => fireEvent.click(button));
+      .queryAllByRole("radio", { name: /^\d{2}:\d{2}$/ })
+      .forEach((radio) => fireEvent.click(radio));
     return onSelect.mock.calls.map(([date]) => date as Date);
+  };
+  // Tudo o que a tela oferece: abre dia por dia.
+  const offeredSlots = (): Date[] => {
+    if (screen.queryAllByRole("radio").length === 0) return [];
+    return days().flatMap((_, i) => {
+      fireEvent.click(days()[i]);
+      return openSlots();
+    });
   };
   const offeredDays = () => [...new Set(ymd(offeredSlots()))];
 
   return {
     ...result,
     rerender: (next: Props) => result.rerender(element(next)),
+    days,
+    openDay,
+    openSlots,
     offeredSlots,
     offeredDays,
   };
 };
 
-const clickArrow = (direction: "Left" | "Right") =>
-  fireEvent.click(
-    screen.getByTestId(`KeyboardArrow${direction}Icon`).closest("button")!
-  );
+const chooseDay = (name: RegExp) => fireEvent.click(screen.getByRole("radio", { name }));
 
 describe("Scheduler", () => {
   beforeEach(() => {
@@ -83,38 +96,36 @@ describe("Scheduler", () => {
   });
 
   describe("abertura (OLC-1364)", () => {
-    it("CA1: 1a data livre a mais de 50 dias -> ja abre nela, sem clicar na seta", () => {
-      const { offeredDays } = renderScheduler({
+    it("CA1: 1a data livre a mais de 50 dias -> ja abre nela, sem clicar em nada", () => {
+      const { openDay, openSlots, offeredDays } = renderScheduler({
         workingHours: [expedient(MONDAY)],
         appointments: CONCON_APPOINTMENTS,
       });
 
+      expect(openDay()).toBe("Segunda-feira, 16 de novembro");
+      expect(ymd(openSlots())[0]).toBe("2026-11-16");
       // So' as segundas ate hoje + 60 dias (24/11): dali em diante a tela nao sabe o que
       // esta ocupado.
       expect(offeredDays()).toEqual(["2026-11-16", "2026-11-23"]);
     });
 
-    it("CA3: medico com horario nos proximos dias -> mesma grade de antes", () => {
-      const { offeredSlots } = renderScheduler({ workingHours: WEEKDAYS });
+    it("CA3: medico com horario nos proximos dias -> abre no primeiro e oferece todos", () => {
+      const { days, openDay, openSlots } = renderScheduler({ workingHours: WEEKDAYS });
 
-      // "Antes" = a grade montada a partir de hoje, como a tela fazia.
-      const before = generateDays(NOW, {
-        workingDaysMap: buildWorkingDaysMap(WEEKDAYS),
-        appointments: [],
-        procedure,
-      });
-      expect(ymd(before)).toEqual([
-        "2026-09-28",
-        "2026-09-29",
-        "2026-09-30",
-        "2026-10-01",
-        "2026-10-02",
+      expect(openDay()).toBe("Segunda-feira, 28 de setembro");
+      expect(hhmm(openSlots())).toEqual(["08:00", "08:30", "09:00", "09:30"]);
+      // Todo dia util ate hoje + 60 dias. Le os rotulos: abrir os 42 dias seria lento.
+      const labels = days().map((d) => d.getAttribute("aria-label"));
+      expect(labels).toHaveLength(42);
+      expect(labels.slice(0, 6)).toEqual([
+        "Segunda-feira, 28 de setembro",
+        "Terça-feira, 29 de setembro",
+        "Quarta-feira, 30 de setembro",
+        "Quinta-feira, 1 de outubro",
+        "Sexta-feira, 2 de outubro",
+        "Segunda-feira, 5 de outubro",
       ]);
-
-      const slots = offeredSlots();
-      expect([...new Set(ymd(slots))]).toEqual(ymd(before));
-      expect(slots).toHaveLength(5 * 4);
-      expect(hhmm(slots.slice(0, 4))).toEqual(["08:00", "08:30", "09:00", "09:30"]);
+      expect(labels[41]).toBe("Terça-feira, 24 de novembro");
     });
 
     it("CA4: com limite por dia, a abertura distante mostra so' os N primeiros livres", () => {
@@ -146,9 +157,6 @@ describe("Scheduler", () => {
 
       expect(screen.getByText(NO_SLOTS)).toBeInTheDocument();
       expect(offeredSlots()).toEqual([]);
-      // As setas continuam na tela.
-      expect(screen.getByTestId("KeyboardArrowLeftIcon")).toBeInTheDocument();
-      expect(screen.getByTestId("KeyboardArrowRightIcon")).toBeInTheDocument();
     });
 
     it("tudo ocupado no periodo que a tela alcanca -> mensagem", () => {
@@ -161,7 +169,7 @@ describe("Scheduler", () => {
       expect(screen.getByText(NO_SLOTS)).toBeInTheDocument();
     });
 
-    it("1a data livre alem de hoje + 60 dias -> mensagem, e a seta nao chega nela", () => {
+    it("1a data livre alem de hoje + 60 dias -> mensagem, e a data nao e' oferecida", () => {
       // Medico so' de quarta, com as quartas cheias ate 18/11: a 1a livre (25/11) fica a 61
       // dias, fora da janela de ocupados do backend. Nada e' ocupado dali em diante, mas a
       // tela nao tem como saber.
@@ -170,11 +178,6 @@ describe("Scheduler", () => {
         workingHours: [expedient(WEDNESDAY)],
         appointments: busyWeekly(at(2026, 9, 30), at(2026, 11, 18)),
       });
-
-      expect(screen.getByText(NO_SLOTS)).toBeInTheDocument();
-
-      clickArrow("Right");
-      clickArrow("Right");
 
       expect(screen.getByText(NO_SLOTS)).toBeInTheDocument();
       expect(offeredSlots()).toEqual([]);
@@ -190,15 +193,6 @@ describe("Scheduler", () => {
       expect(offeredDays()).toEqual(["2026-11-24"]);
     });
 
-    it("clicar nas setas sem horario nao quebra e mantem a mensagem", () => {
-      renderScheduler({ workingHours: [] });
-
-      clickArrow("Right");
-      clickArrow("Left");
-
-      expect(screen.getByText(NO_SLOTS)).toBeInTheDocument();
-    });
-
     it("com horario, a mensagem nao aparece", () => {
       renderScheduler({
         workingHours: [expedient(MONDAY)],
@@ -209,73 +203,41 @@ describe("Scheduler", () => {
     });
   });
 
-  describe("setas (CA5)", () => {
-    it("avancam e voltam a partir da posicao de abertura", () => {
-      const { offeredDays } = renderScheduler({ workingHours: WEEKDAYS });
+  it("agrupa os horarios do dia por periodo", () => {
+    renderScheduler({ workingHours: [expedient(MONDAY, "11:00:00", "19:00:00")] });
 
-      clickArrow("Right");
-      expect(offeredDays()[0]).toEqual("2026-09-29");
-
-      clickArrow("Right");
-      expect(offeredDays()[0]).toEqual("2026-09-30");
-
-      clickArrow("Left");
-      clickArrow("Left");
-      expect(offeredDays()[0]).toEqual("2026-09-28");
-
-      // Nao ha nada antes da 1a data livre: a seta nao sai do lugar.
-      clickArrow("Left");
-      expect(offeredDays()[0]).toEqual("2026-09-28");
-    });
-
-    it("funcionam a partir da abertura distante", () => {
-      const { offeredDays } = renderScheduler({
-        workingHours: [expedient(MONDAY)],
-        appointments: CONCON_APPOINTMENTS,
-      });
-
-      clickArrow("Left");
-      expect(offeredDays()[0]).toEqual("2026-11-16");
-
-      clickArrow("Right");
-      expect(offeredDays()[0]).toEqual("2026-11-23");
-
-      // 30/11 ja passa de hoje + 60 dias: a seta nao sai do lugar.
-      clickArrow("Right");
-      expect(offeredDays()).toEqual(["2026-11-23"]);
-    });
+    expect(screen.getByText("Manhã").nextElementSibling).toHaveTextContent("11:0011:30");
+    expect(screen.getByText("Tarde").nextElementSibling).toHaveTextContent(/^12:00.*17:30$/);
+    expect(screen.getByText("Noite").nextElementSibling).toHaveTextContent("18:0018:30");
   });
 
   describe("reposicionamento", () => {
     it("trocar o procedimento volta para a 1a data livre", () => {
-      const { offeredDays, rerender } = renderScheduler({ workingHours: WEEKDAYS });
-      clickArrow("Right");
-      clickArrow("Right");
-      expect(offeredDays()[0]).toEqual("2026-09-30");
+      const { openDay, rerender } = renderScheduler({ workingHours: WEEKDAYS });
+      chooseDay(/30 de setembro/);
+      expect(openDay()).toBe("Quarta-feira, 30 de setembro");
 
       rerender({
         workingHours: WEEKDAYS,
         procedure: { ...procedure, id: "2", time: 60 },
       });
 
-      expect(offeredDays()[0]).toEqual("2026-09-28");
+      expect(openDay()).toBe("Segunda-feira, 28 de setembro");
     });
 
     it("mudar so' a duracao do procedimento (mesmo id) tambem volta para a 1a data livre", () => {
-      const { offeredDays, rerender } = renderScheduler({ workingHours: WEEKDAYS });
-      clickArrow("Right");
-      clickArrow("Right");
-      expect(offeredDays()[0]).toEqual("2026-09-30");
+      const { openDay, rerender } = renderScheduler({ workingHours: WEEKDAYS });
+      chooseDay(/30 de setembro/);
+      expect(openDay()).toBe("Quarta-feira, 30 de setembro");
 
       rerender({ workingHours: WEEKDAYS, procedure: { ...procedure, time: 60 } });
 
-      expect(offeredDays()[0]).toEqual("2026-09-28");
+      expect(openDay()).toBe("Segunda-feira, 28 de setembro");
     });
 
     it("recarregar a grade (apos tentativa de agendar) mantem a posicao do paciente", () => {
-      const { offeredDays, rerender } = renderScheduler({ workingHours: WEEKDAYS });
-      clickArrow("Right");
-      clickArrow("Right");
+      const { openDay, rerender } = renderScheduler({ workingHours: WEEKDAYS });
+      chooseDay(/30 de setembro/);
 
       // A recarga traz objetos novos, com o mesmo procedimento e um horario a mais ocupado.
       rerender({
@@ -284,22 +246,22 @@ describe("Scheduler", () => {
         appointments: [{ start: "2026-09-30T08:00:00", end: "2026-09-30T08:30:00" }],
       });
 
-      expect(offeredDays()[0]).toEqual("2026-09-30");
+      expect(openDay()).toBe("Quarta-feira, 30 de setembro");
     });
 
     it("recarregar a grade e a posicao ficar sem horario -> volta para a 1a data livre", () => {
-      const { offeredDays, rerender } = renderScheduler({ workingHours: WEEKDAYS });
-      clickArrow("Right");
-      expect(offeredDays()[0]).toEqual("2026-09-29");
+      const { openDay, rerender } = renderScheduler({ workingHours: WEEKDAYS });
+      chooseDay(/29 de setembro/);
+      expect(openDay()).toBe("Terça-feira, 29 de setembro");
 
       // O medico passou a atender so' as segundas, e as segundas ate 16/11 estao cheias:
-      // de 29/09, os 50 dias do `generateDays` (ate 17/11) ficam sem nada.
+      // a 1a data livre passa a ser 23/11.
       rerender({
         workingHours: [expedient(MONDAY)],
         appointments: busyWeekly(at(2026, 9, 28), at(2026, 11, 16)),
       });
 
-      expect(offeredDays()[0]).toEqual("2026-11-23");
+      expect(openDay()).toBe("Segunda-feira, 23 de novembro");
     });
   });
 });

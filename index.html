@@ -1,13 +1,31 @@
 <!doctype html>
-<html lang="en">
+<html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Vite + React + TS</title>
+    <title>Agenda (dados falsos)</title>
+    <style>
+      body {
+        margin: 0;
+      }
+    </style>
+    <script type="application/json" id="cliente">
+      {
+        "nome": "Clínica de Teste",
+        "clinic_id": "0",
+        "api_key": "falsa",
+        "environment": "DEVELOPMENT",
+        "authorization_endpoint": "/falso/one-time-token/",
+        "development_endpoint": "/falso/appointment/create/",
+        "medicos": [
+          { "id": "1", "name": "ANA DE TESTE", "specialty": "CARDIOLOGISTA" },
+          { "id": "2", "name": "BRUNO DE TESTE", "specialty": "NEUROCIRURGIAO" }
+        ]
+      }
+    </script>
   </head>
   <body>
-    <div id="root"></div>
+    <agenda-clinica></agenda-clinica>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -1,8 +1,7 @@
 import { Appointments, ExtraDate, Procedure, WorkingHours } from "../../types";
 
 // OLC-1364: as contas da grade saem do `Scheduler` para funcoes PURAS -- sem `setState` e
-// sem mutar a data recebida --, para que a abertura da tela e as setas usem exatamente a
-// mesma busca, e para que possam ser testadas sem renderizar o componente.
+// sem mutar a data recebida --, para que possam ser testadas sem renderizar o componente.
 
 export type WorkingDaysMap = { [weekday: number]: WorkingHours };
 
@@ -18,16 +17,13 @@ export type SlotRules = {
   extraDates?: ExtraDate[];
 };
 
-// Limite de dias que o `generateDays` percorre procurando 5 dias com horario.
-const GENERATE_DAYS_MAX_LOOPS = 50;
-
 // OLC-1364: ate quantos dias a frente de hoje a tela oferece horario.
 //
 // O `one-time-token` so' informa os ocupados de amanha ate hoje+61
 // (`_get_appointments_hours`, no consultorio). Dali em diante a tela nao sabe o que esta
 // ocupado e mostraria tudo como livre -- e a rota de gravacao nao confere conflito com
-// agendamento existente, entao gravaria por cima. Antes so' a seta ">" chegava la; com a
-// grade abrindo sozinha na 1a data livre, o medico lotado cairia direto nesse trecho.
+// agendamento existente, entao gravaria por cima. Com a grade
+// abrindo sozinha na 1a data livre, o medico lotado cairia direto nesse trecho.
 //
 // 60, e nao 61: um dia de folga para a tela que ficou aberta de um dia para o outro (os
 // ocupados sao os de quando o token foi carregado) e para relogio/fuso do paciente
@@ -51,12 +47,27 @@ export const buildWorkingDaysMap = (workingHours: WorkingHours[]): WorkingDaysMa
     return acc;
   }, {});
 
+// Os ocupados em milissegundos, convertidos uma vez por lista: a tela confere 61 dias, e
+// refazer `new Date` a cada horario travava o celular com o medico de agenda cheia.
+const convertidos = new WeakMap<Appointments[], { start: number; end: number }[]>();
+const emMs = (appointments: Appointments[]) => {
+  let lista = convertidos.get(appointments);
+  if (!lista) {
+    lista = appointments.map((a) => ({
+      start: new Date(a.start).getTime(),
+      end: new Date(a.end).getTime(),
+    }));
+    convertidos.set(appointments, lista);
+  }
+  return lista;
+};
+
 export const getSlots = (day: Date, rules: SlotRules): Date[] => {
   const { workingDaysMap, appointments, procedure, maxSlotsPerDay } = rules;
   const now = rules.now ?? new Date();
   const offset = now.getTimezoneOffset();
-  // OLC-1364: alem de `MAX_DAYS_AHEAD` nao ha horario. Aqui, e nao nas buscas, para que a
-  // abertura, as setas e as colunas da grade parem no mesmo dia.
+  // OLC-1364: alem de `MAX_DAYS_AHEAD` nao ha horario. Aqui, e nao na lista de dias, para
+  // que valha para todo mundo que pergunta por horario.
   if (day > lastOfferedMoment(now)) return [];
   // Create a copy to avoid mutating the original date
   const dayForCalculation = new Date(day);
@@ -81,6 +92,14 @@ export const getSlots = (day: Date, rules: SlotRules): Date[] => {
   }
   if (intervals.length === 0) return [];
 
+  // So' os ocupados que podem tocar alguma faixa do dia: a conta abaixo e' a mesma, com
+  // dezenas de comparacoes por horario em vez de centenas.
+  const first = Math.min(...intervals.map((i) => new Date(`${date}T${i.start}`).getTime()));
+  const last = Math.max(...intervals.map((i) => new Date(`${date}T${i.end}`).getTime()));
+  const busy = emMs(appointments).filter(
+    ({ start, end }) => start <= last && (end > first || start > first)
+  );
+  const duration = procedure.time * 60000;
   const offered = new Map<number, Date>();
   for (const interval of intervals) {
     const start = new Date(`${date}T${interval.start}`);
@@ -96,15 +115,9 @@ export const getSlots = (day: Date, rules: SlotRules): Date[] => {
     ) {
       if (moving < now) continue;
       if (
-        !appointments.some((appointment) => {
-          const appointmentStart = new Date(appointment.start);
-          const appointmentEnd = new Date(appointment.end);
-          return (
-            (moving >= appointmentStart && moving < appointmentEnd) ||
-            (moving < appointmentStart &&
-              new Date(moving.getTime() + procedure.time * 60000) >
-                appointmentStart)
-          );
+        !busy.some(({ start, end }) => {
+          const slot = moving.getTime();
+          return (slot >= start && slot < end) || (slot < start && slot + duration > start);
         })
       )
         offered.set(moving.getTime(), new Date(moving));
@@ -131,56 +144,13 @@ export const getSlots = (day: Date, rules: SlotRules): Date[] => {
   return slots;
 };
 
-// Primeira data com horario a partir de `from` (inclusive), ate o ultimo dia do mes de
-// `from` + 2 -- e nunca alem de `MAX_DAYS_AHEAD`, que o `getSlots` aplica. `null` se nao
-// houver.
-export const findNextAvailableDate = (from: Date, rules: SlotRules): Date | null => {
-  const date = new Date(from);
-  const maxDate = new Date(date.getFullYear(), date.getMonth() + 3, 0);
-  while (date <= maxDate) {
-    if (getSlots(date, rules).length > 0) return date;
-    date.setDate(date.getDate() + 1);
-  }
-  return null;
-};
-
-// Ultima data com horario ate `from` (inclusive), voltando ate o dia 1 do mes de `from` - 3.
-// `null` se nao houver.
-export const findPreviousAvailableDate = (from: Date, rules: SlotRules): Date | null => {
-  const date = new Date(from);
-  const minDate = new Date(date.getFullYear(), date.getMonth() - 3, 1);
-  while (date >= minDate) {
-    if (getSlots(date, rules).length > 0) return date;
-    date.setDate(date.getDate() - 1);
-  }
-  return null;
-};
-
-// Ate 5 dias com horario a partir de `start` (inclusive), percorrendo no maximo
-// `GENERATE_DAYS_MAX_LOOPS` dias. Bater o limite nao e' erro (OLC-1364): a grade parte de
-// uma data com horario e so' mostra menos colunas quando a agenda do medico e' rala ou
-// quando chega em `MAX_DAYS_AHEAD`.
-export const generateDays = (start: Date, rules: SlotRules): Date[] => {
+// Todos os dias com horario, de hoje ate `MAX_DAYS_AHEAD`: a faixa de dias da tela.
+export const availableDays = (rules: SlotRules): Date[] => {
+  const now = rules.now ?? new Date();
   const days: Date[] = [];
-  const startOfWeek = start.getDate();
-  let daysAdd = 0;
-  let loopCount = 0;
-
-  for (
-    let i = 0;
-    i < 5 && loopCount < GENERATE_DAYS_MAX_LOOPS;
-    daysAdd++, loopCount++
-  ) {
-    const day = new Date(start);
-    day.setDate(startOfWeek + daysAdd);
-
-    if (getSlots(day, rules).length === 0) {
-      continue; // Skip days with no slots
-    }
-
-    days.push(day);
-    i++;
+  for (let i = 0; i <= MAX_DAYS_AHEAD; i++) {
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
+    if (getSlots(day, rules).length > 0) days.push(day);
   }
-
   return days;
 };

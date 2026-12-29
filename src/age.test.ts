@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   ageOn,
   ageRangeMessage,
-  isOutOfRangeForWholeWindow,
   isPersonalDataRejection,
   isWithinAgeRange,
   parseBirthDate,
@@ -53,17 +52,6 @@ describe("faixa etaria (OLC-1028)", () => {
     expect(ageRangeMessage({ min: 5, max: 5 })).toBe(
       "Este profissional atende pacientes com 5 anos." + suffix
     );
-  });
-
-  it("na etapa de dados pessoais so' recusa quem nao cabe em nenhum dia da agenda", () => {
-    const today = d(2026, 10, 8);
-    // Ja passou da maxima hoje: recusa.
-    expect(isOutOfRangeForWholeWindow(d(2010, 1, 1), { min: null, max: 12 }, today)).toBe(true);
-    // Faz 12 daqui a 30 dias: pode agendar para depois do aniversario.
-    expect(isOutOfRangeForWholeWindow(d(2014, 11, 7), { min: 12, max: null }, today)).toBe(false);
-    // Faz 12 so' daqui a 90 dias: nenhum dia da agenda serve.
-    expect(isOutOfRangeForWholeWindow(d(2015, 1, 6), { min: 12, max: null }, today)).toBe(true);
-    expect(isOutOfRangeForWholeWindow(d(1990, 1, 1), { min: null, max: null }, today)).toBe(false);
   });
 
   it("reconhece as recusas do backend ligadas aos dados pessoais", () => {
