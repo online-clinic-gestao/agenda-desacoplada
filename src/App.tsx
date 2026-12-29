@@ -145,7 +145,7 @@ const App: React.FC<AppProps> = (props) => {
   const [api] = useState(() => new Api());
   const [passo, setPasso] = useState<Passo>("horario");
   const [oferta, setOferta] = useState<OneTimeTokenResponse | null>(null);
-  const [falhou, setFalhou] = useState(false);
+  const [falhou, setFalhou] = useState<false | "sem-resposta" | "recusado">(false);
   const [enviando, setEnviando] = useState(false);
   // Na hora, e nao no proximo render: dois toques seguidos criariam dois agendamentos.
   const envioAberto = useRef(false);
@@ -184,9 +184,10 @@ const App: React.FC<AppProps> = (props) => {
         setOferta(nova);
         return nova;
       })
-      .catch(() => {
+      .catch((error) => {
         tokenVelho.current = true;
-        setFalhou(true);
+        // O servidor respondeu com erro: a internet do paciente esta' boa.
+        setFalhou(axios.isAxiosError(error) && error.response ? "recusado" : "sem-resposta");
         return null;
       });
   };
@@ -410,7 +411,11 @@ const App: React.FC<AppProps> = (props) => {
     if (falhou && !oferta)
       return (
         <Aviso titulo="Não foi possível carregar os horários" tom="erro">
-          <p>Confira sua internet e tente de novo.</p>
+          <p>
+            {falhou === "recusado"
+              ? "Tente de novo. Se continuar, fale com a clínica."
+              : "Confira sua internet e tente de novo."}
+          </p>
           <button type="button" className="ag-botao" onClick={loadOneTimeToken}>
             Tentar de novo
           </button>

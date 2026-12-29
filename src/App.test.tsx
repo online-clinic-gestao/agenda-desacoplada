@@ -168,6 +168,15 @@ describe("App: agendamento", () => {
     await clicar("Tentar de novo");
     expect(screen.getByRole("radio", { name: "08:00" })).toBeInTheDocument();
   });
+
+  it.each([401, 500])("servidor recusa os horarios (%i): nao culpa a internet do paciente", async (status) => {
+    servidor([recusa(status, {}), TOKEN]);
+    await abrir();
+    expect(screen.getByRole("alert")).toHaveTextContent("fale com a clínica");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("internet");
+    await clicar("Tentar de novo");
+    expect(screen.getByRole("radio", { name: "08:00" })).toBeInTheDocument();
+  });
 });
 
 describe("App: recusa e falha no envio", () => {
