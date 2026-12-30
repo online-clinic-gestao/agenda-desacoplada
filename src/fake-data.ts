@@ -1,42 +1,37 @@
 import { OneTimeTokenResponse } from "./types";
 
+// Dados falsos do `yarn dev` (veja main.tsx). Nao entram no pacote publicado.
+const daqui = (dias: number, horario: string) => {
+  const d = new Date();
+  d.setDate(d.getDate() + dias);
+  return `${d.toLocaleDateString("sv-SE")}T${horario}`;
+};
+
 export const oneTimeResponse: OneTimeTokenResponse = {
   access_token: "fake_access_token",
   procedures: [
     {
       id: "1",
-      name: "Procedure A",
-      description: "Description A",
+      name: "CONSULTA",
       price: 100,
-      time: 15,
+      time: 20,
       health_operators: [
-        { name: "Operator A", id: "1" },
-        { name: "Operator B", id: "2" },
+        { name: "PARTICULAR", id: "1" },
+        { name: "UNIMED", id: "2" },
       ],
     },
     {
       id: "2",
-      name: "Procedure B",
-      description: "Description B",
-      price: 200,
-      time: 45,
-      health_operators: [{ name: "Operator B", id: "2" }],
+      name: "RETORNO",
+      price: 0,
+      time: 40,
+      health_operators: [{ name: "PARTICULAR", id: "1" }],
     },
   ],
-  appointments: [
-    { start: "2025-04-12T09:00:00", end: "2025-04-12T09:15:00" },
-    { start: "2025-04-13T10:00:00", end: "2025-04-13T10:13:00" },
-  ],
-  working_hours: [
-    {
-      weekday: 6,
-      start: "09:00:00",
-      end: "18:00:00",
-    },
-    {
-      weekday: 0,
-      start: "12:00:00",
-      end: "18:00:00",
-    },
-  ],
+  appointments: [{ start: daqui(1, "09:00:00"), end: daqui(1, "10:20:00") }],
+  working_hours: [1, 2, 4].map((weekday) => ({
+    weekday,
+    start: "08:00:00",
+    end: "18:40:00",
+  })),
 };

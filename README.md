@@ -41,7 +41,7 @@ Por fim, basta renderizar e passar as propriedades
 Caso você não utilize nenhum framework javascript, você pode integrar ao seu fluxo inserindo a tag script:
 
 ```html
-<script src="https://unpkg.com/agenda-desacoplada/dist/iife/decoupled-agenda.iife.js"></script>
+<script src="https://unpkg.com/agenda-desacoplada@0.1.0/dist/iife/decoupled-agenda.iife.js"></script>
 ```
 
 Vai ser criado um componente web novo chamado `decoupled-agenda`. Você pode utiliza-lo da mesma forma:
@@ -53,6 +53,39 @@ Vai ser criado um componente web novo chamado `decoupled-agenda`. Você pode uti
   environment="SANDBOX"
 />
 ```
+
+Use sempre o endereço com a versão (`@0.1.0`). Sem ela, uma publicação nova no npm troca a
+agenda do seu site na hora, sem teste.
+
+### Atributos opcionais
+
+| Atributo | Para quê |
+|---|---|
+| `brand_color` | cor da marca, ex. `#00469b`; o contraste do texto é ajustado sozinho |
+| `clinic_name`, `doctor_name`, `doctor_specialty`, `doctor_photo` | aparecem no cartão da consulta |
+
+### Página inteira de uma clínica
+
+`<agenda-clinica dados_id="cliente">` mostra topo, lista de médicos e agendamento, com os
+dados lidos de um `<script type="application/json" id="cliente">` da página. Formato em
+`src/AgendaClinica.tsx` (`DadosDaClinica`).
+
+## Desenvolvimento
+
+`yarn dev` abre a página inteira com dados falsos (`src/fake-data.ts`), sem falar com a API.
+`yarn test` roda os testes.
+
+## Publicar sem trocar a agenda de ninguém
+
+Há sites que carregam o pacote sem versão: eles recebem o que estiver na etiqueta `latest`.
+Publique com outra etiqueta e aponte cada site para a versão exata:
+
+```shell
+yarn build && npm publish
+```
+
+A etiqueta `visual` já está em `publishConfig` (package.json); o `latest` só muda com
+`npm dist-tag add`, quando todos os sites estiverem com versão fixa.
 
 # Servidor de Autorização
 

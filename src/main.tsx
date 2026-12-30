@@ -1,10 +1,10 @@
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
-import './index.css'
-import App from './App.tsx'
+// So' desenvolvimento (`yarn dev`): a pagina inteira com dados falsos, sem falar com a API.
+import axios from "axios";
+import { oneTimeResponse } from "./fake-data";
+import "./register";
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+axios.defaults.adapter = async (config) => {
+  await new Promise((pronto) => setTimeout(pronto, 600));
+  const data = config.url?.includes("one-time-token") ? oneTimeResponse : {};
+  return { data, status: 200, statusText: "OK", headers: {}, config };
+};

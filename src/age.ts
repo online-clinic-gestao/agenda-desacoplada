@@ -1,9 +1,7 @@
-import { MAX_DAYS_AHEAD } from "./components/Scheduler/schedule";
-
 // OLC-1028: faixa etaria que o medico atende no autoagendamento. Espelha a regra do backend
 // (`agenda/util.py` no consultorio): anos completos, limites inclusivos, `null` = sem limite
 // daquele lado. Quem DECIDE e' o `appointment/create`, na data da consulta; aqui so'
-// antecipamos a recusa para o paciente nao escolher horario a toa.
+// antecipamos a recusa, antes da confirmacao.
 
 export type AgeRange = { min: number | null; max: number | null };
 
@@ -54,23 +52,6 @@ export const ageRangeMessage = (range: AgeRange): string => {
     faixa = `até ${max} anos`;
   }
   return `Este profissional atende pacientes ${faixa}. Para este caso, entre em contato com a clínica.`;
-};
-
-// Ja na etapa "Dados Pessoais", antes de o paciente escolher o horario: so' recusa quando
-// NENHUM dia que a agenda oferece (hoje ate hoje + MAX_DAYS_AHEAD) cabe na faixa. Quem faz
-// aniversario no meio da janela segue, e a conferencia exata fica para a data escolhida.
-export const isOutOfRangeForWholeWindow = (
-  birth: Date,
-  range: AgeRange,
-  today: Date
-): boolean => {
-  const lastDay = new Date(today);
-  lastDay.setDate(lastDay.getDate() + MAX_DAYS_AHEAD);
-  const youngest = ageOn(birth, today);
-  const oldest = ageOn(birth, lastDay);
-  if (range.max !== null && youngest > range.max) return true;
-  if (range.min !== null && oldest < range.min) return true;
-  return false;
 };
 
 // Recusa do backend ligada aos dados pessoais (nascimento/faixa etaria): o paciente volta
